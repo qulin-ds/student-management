@@ -1,0 +1,105 @@
+services:
+  gateway:
+    build:
+      context: ..
+      dockerfile: 6 lab/Dockerfile
+      target: gateway
+    ports:
+      - "${HTTP_PORT:-8086}:80"
+    depends_on:
+      frontend:
+        condition: service_started
+      node-backend:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ..
+      dockerfile: 6 lab/Dockerfile
+      target: nuxt-frontend
+    environment:
+      NUXT_JAVA_API_BASE: http://java-backend:8080/api
+      NUXT_NODE_API_BASE: http://node-backend:3001
+      NUXT_PUBLIC_API_BASE: /api/backend
+      NUXT_COOKIE_SECURE: ${COOKIE_SECURE:-false}
+    depends_on:
+      java-backend:
+        condition: service_healthy
+
+  node-backend:
+    build:
+      context: ..
+      dockerfile: 6 lab/Dockerfile
+      target: realtime-backend
+    environment:
+      JAVA_API_BASE: http://java-backend:8080/api
+      DATA_DIRECTORY: /app/data
+      PORT: 3001
+    volumes:
+      - audit-data:/app/data
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - >-
+          fetch('http://localhost:3001/health')
+          .then((response) => process.exit(response.ok ? 0 : 1))
+          .catch(() => process.exit(1))
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    depends_on:
+      java-backend:
+        condition: service_healthy
+
+  java-backend:
+    build:
+      context: ..
+      dockerfile: 6 lab/Dockerfile
+      target: java-backend
+    environment:
+      DB_URL: jdbc:postgresql://db:5432/student_management
+      DB_USERNAME: student
+      DB_PASSWORD: ${DB_PASSWORD:?Создайте .env и задайте DB_PASSWORD}
+      DB_DDL_GENERATION: create-or-extend-tables
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+    healthcheck:
+      test:
+        - CMD
+        - curl
+        - --fail
+        - --silent
+        - --max-time
+        - "4"
+        - http://localhost:8080/v3/api-docs
+      interval: 10s
+      timeout: 5s
+      start_period: 40s
+      retries: 12
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - jwt-keys:/app/data
+
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: student_management
+      POSTGRES_USER: student
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Создайте .env и задайте DB_PASSWORD}
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U student -d student_management"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+volumes:
+  postgres-data:
+  audit-data:
+  jwt-keys:

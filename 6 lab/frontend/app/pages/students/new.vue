@@ -1,0 +1,100 @@
+<script setup lang="ts">
+import { ref } from 'vue'
+import type {
+  ApiError,
+  DataResponse,
+  StudentCreateRequest,
+  StudentDto,
+} from '~~/shared/types/api'
+import type { StudentChangedEvent } from '~/composables/useStudents'
+
+interface OperationError {
+  message: string
+  status: number
+  details: Record<string, string>
+}
+
+definePageMeta({
+  requiresAuth: true,
+  roles: ['ADMIN'],
+})
+
+const api = useApi()
+const students = useStudents()
+const pending = ref(false)
+const error = ref<OperationError | null>(null)
+const fieldErrors = ref<Record<string, string>>({})
+
+function normalizeError(value: unknown): OperationError {
+  const source = value as {
+    data?: { error?: ApiError }
+    statusCode?: number
+    statusMessage?: string
+    message?: string
+  }
+  const apiError = source.data?.error
+
+  return {
+    message:
+      apiError?.message ??
+      source.statusMessage ??
+      source.message ??
+      'Не удалось создать студента. Повторите попытку.',
+    status: apiError?.status ?? source.statusCode ?? (source as { status?: number }).status ?? 0,
+    details: apiError?.details ?? (source as { details?: Record<string, string> }).details ?? {},
+  }
+}
+
+async function createStudent(payload: StudentCreateRequest) {
+  if (pending.value) {
+    return
+  }
+
+  pending.value = true
+  error.value = null
+  fieldErrors.value = {}
+
+  try {
+    const response = await api<
+      DataResponse<StudentDto> & { event: StudentChangedEvent }
+    >('/admin/students', {
+      method: 'POST',
+      body: payload,
+    })
+
+    if (!response.data || !Number.isInteger(response.data.ISU)) {
+      throw new Error('Сервер не вернул ИСУ созданного студента')
+    }
+
+    students.applyStudentChange(response.event)
+
+    await navigateTo(`/students/${response.data.ISU}`)
+  } catch (cause) {
+    error.value = normalizeError(cause)
+    fieldErrors.value = error.value.details
+  } finally {
+    pending.value = false
+  }
+}
+
+function cancelCreation() {
+  return navigateTo('/students')
+}
+</script>
+
+<template>
+  <section>
+    <h1>Добавление студента</h1>
+
+    <ErrorMessage :error="error" />
+    <LoadingIndicator :active="pending" />
+
+    <StudentForm
+      mode="create"
+      :pending="pending"
+      :errors="fieldErrors"
+      @submit="createStudent"
+      @cancel="cancelCreation"
+    />
+  </section>
+</template>

@@ -1,0 +1,178 @@
+import { createHash } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
+import { auditFile } from './config.js'
+import { writeAudit } from './audit.js'
+import { csvDecode, csvEncode, studentFromCsv } from './csv.js'
+import { javaRequest, readBody, requireUser, sendJson } from './http.js'
+import { getAllStudents } from './students.js'
+
+export async function handleRequest(request, response) {
+  const url = new URL(request.url ?? '/', 'http://localhost')
+  try {
+    const mutatingMethod = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(
+      request.method ?? '',
+    )
+    if (mutatingMethod && url.pathname.startsWith('/api/')) {
+      const origin = request.headers.origin
+      if (origin && new URL(origin).host !== request.headers.host) {
+        throw Object.assign(new Error('Недопустимый источник запроса.'), {
+          status: 403,
+        })
+      }
+    }
+    if (url.pathname === '/health') {
+      return sendJson(response, 200, { status: 'ok' })
+    }
+    const studentMutation =
+      /^\/api\/realtime\/students(?:\/\d+)?$/.test(url.pathname)
+      && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method ?? '')
+
+    if (studentMutation) {
+      const { user, token } = await requireUser(request, true)
+      const isu = Number(url.pathname.split('/').at(-1))
+      const studentPath = request.method === 'POST'
+        ? '/admin/students'
+        : `/admin/students/${isu}`
+      const previous = request.method === 'POST'
+        ? null
+        : (await javaRequest(token, `/user/students/${isu}`)).data
+      const body = request.method === 'DELETE'
+        ? undefined
+        : (await readBody(request)).toString('utf8')
+      const result = await javaRequest(token, studentPath, {
+        method: request.method,
+        ...(body === undefined
+          ? {}
+          : { headers: { 'Content-Type': 'application/json' }, body }),
+      })
+      const saved = request.method === 'DELETE' ? previous : result.data
+      const action = request.method === 'POST'
+        ? 'created'
+        : request.method === 'DELETE'
+          ? 'deleted'
+          : 'updated'
+
+      const audit = await writeAudit(user, action, saved, { previous })
+      if (request.method === 'DELETE') {
+        return sendJson(response, 200, { event: audit.event })
+      }
+      const status = request.method === 'POST' ? 201 : 200
+      return sendJson(response, status, { ...result, event: audit.event })
+    }
+    if (url.pathname === '/api/realtime/audit' && request.method === 'GET') {
+      await requireUser(request, true)
+      const content = await readFile(auditFile, 'utf8').catch((error) => {
+        if (error.code === 'ENOENT') {
+          return ''
+        }
+
+        return Promise.reject(error)
+      })
+      const limit = Math.min(500, Math.max(1, Number(url.searchParams.get('limit') ?? 100)))
+      const entries = content
+        .split(/\r?\n/)
+        .filter(Boolean)
+        .slice(-limit)
+        .reverse()
+        .map((line) => JSON.parse(line))
+
+      return sendJson(response, 200, entries)
+    }
+    if (url.pathname === '/api/realtime/export.csv' && request.method === 'GET') {
+      const { token } = await requireUser(request, true)
+      const students = await getAllStudents(token)
+      response.writeHead(200, {
+        'Content-Type': 'text/csv; charset=utf-8',
+        'Content-Disposition': 'attachment; filename="students.csv"',
+        'Cache-Control': 'no-store',
+      })
+      return response.end(`\uFEFF${csvEncode(students)}`)
+    }
+    if (url.pathname === '/api/realtime/import.csv' && request.method === 'POST') {
+      const { user, token } = await requireUser(request, true)
+      const rows = csvDecode(
+        (await readBody(request)).toString('utf8').replace(/^\uFEFF/, ''),
+      )
+      const conflictMode = url.searchParams.get('conflict') ?? 'reject'
+      if (!['reject', 'skip', 'overwrite'].includes(conflictMode)) {
+        throw Object.assign(new Error('Недопустимый режим конфликта.'), {
+          status: 400,
+        })
+      }
+
+      const currentStudents = await getAllStudents(token)
+      const current = new Map(
+        currentStudents.map((student) => [Number(student.ISU), student]),
+      )
+      const summary = { created: 0, updated: 0, skipped: 0, conflicts: [] }
+
+      for (const row of rows) {
+        const student = studentFromCsv(row)
+        const existing = current.get(student.ISU)
+        const snapshot = row._snapshot
+          ? JSON.parse(Buffer.from(row._snapshot, 'base64').toString('utf8'))
+          : null
+
+        if (existing) {
+          const snapshotHash = snapshot
+            ? createHash('sha256')
+                .update(JSON.stringify(snapshot))
+                .digest('hex')
+            : null
+          const existingHash = createHash('sha256')
+            .update(JSON.stringify(existing))
+            .digest('hex')
+          const sameAsExport = snapshotHash === existingHash
+
+          if (!sameAsExport) {
+            summary.conflicts.push(student.ISU)
+            if (conflictMode === 'skip') {
+              summary.skipped += 1
+              continue
+            }
+            if (conflictMode === 'reject') {
+              continue
+            }
+          }
+
+          const result = await javaRequest(
+            token,
+            `/admin/students/${student.ISU}`,
+            {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(student),
+            },
+          )
+          const saved = result.data
+          await writeAudit(user, 'rewrite', saved, {
+            source: 'csv',
+            previous: existing,
+          })
+          summary.updated += 1
+          current.set(student.ISU, saved)
+        } else {
+          const result = await javaRequest(token, '/admin/students', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(student),
+          })
+          const saved = result.data
+          await writeAudit(user, 'rewrite', saved, { source: 'csv' })
+          summary.created += 1
+          current.set(student.ISU, saved)
+        }
+      }
+      const hasRejectedConflicts =
+        summary.conflicts.length > 0 && conflictMode === 'reject'
+      return sendJson(response, hasRejectedConflicts ? 409 : 200, summary)
+    }
+    sendJson(response, 404, { message: 'Маршрут не найден.' })
+  } catch (error) {
+    sendJson(response, error.status ?? 400, {
+      message: error.message ?? 'Ошибка запроса.',
+      details: error.details,
+    })
+  }
+}
+
