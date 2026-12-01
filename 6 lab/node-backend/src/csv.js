@@ -81,38 +81,52 @@ export function csvDecode(text) {
   }
 
   const header = rows.shift()?.map((value) => value.replace(/^\uFEFF/, '')) ?? []
-  if (!studentFields.every((field) => header.includes(field))) {
+  if (
+    new Set(header).size !== header.length
+    || !studentFields.every((field) => header.includes(field))
+  ) {
     throw new Error('В CSV отсутствуют обязательные столбцы студентов.')
   }
 
   return rows
     .filter((values) => values.some((value) => value !== ''))
-    .map((values) =>
-      Object.fromEntries(
-        header.map((field, index) => [field, values[index] ?? '']),
-      ),
-    )
+    .map((values, index) => {
+      if (values.length !== header.length) {
+        throw new Error(`В строке ${index + 2} CSV неверное число столбцов.`)
+      }
+      return Object.fromEntries(header.map((field, column) => [field, values[column]]))
+    })
 }
 
 export function studentFromCsv(row) {
+  const isuText = String(row.ISU ?? '').trim()
+  const dormitoryText = String(row.dormitory ?? '').trim()
+  const roomText = String(row.room ?? '').trim()
   const student = {
-    ISU: Number(row.ISU),
-    name: row.name,
-    group: row.group,
-    dormitory: Number(row.dormitory),
-    room: Number(row.room),
-    checkin_date: row.checkin_date,
+    ISU: Number(isuText),
+    name: String(row.name ?? '').trim(),
+    group: String(row.group ?? '').trim(),
+    dormitory: Number(dormitoryText),
+    room: Number(roomText),
+    checkin_date: String(row.checkin_date ?? '').trim(),
     is_foreign: row.is_foreign === 'true',
-    note: row.note || null,
+    note: String(row.note ?? '').trim() || null,
   }
   const valid =
-    Number.isInteger(student.ISU)
-    && Number.isInteger(student.dormitory)
-    && Number.isInteger(student.room)
-    && student.name
-    && student.group
-    && /^\d{4}-\d{2}-\d{2}$/.test(student.checkin_date)
+    /^\d{6}$/.test(isuText)
+    && student.ISU >= 100000 && student.ISU <= 999999
+    && /^\d+$/.test(dormitoryText)
+    && student.dormitory >= 1 && student.dormitory <= 20
+    && /^\d+$/.test(roomText)
+    && student.room >= 1000 && student.room <= 9999
+    && /^[A-Za-zА-Яа-яЁё]{2,}(?:-[A-Za-zА-Яа-яЁё]{2,})*(?: [A-Za-zА-Яа-яЁё]{2,}(?:-[A-Za-zА-Яа-яЁё]{2,})*){1,2}$/.test(student.name)
+    && student.name.length <= 60
+    && /^[A-Za-zА-Яа-яЁё][0-9]{4,5}$/.test(student.group)
+    && isRealDate(student.checkin_date)
+    && student.checkin_date >= '2016-01-01'
+    && student.checkin_date <= new Date().toISOString().slice(0, 10)
     && ['true', 'false'].includes(row.is_foreign)
+    && (!student.note || student.note.length <= 2000)
 
   if (!valid) {
     throw new Error(
@@ -121,5 +135,11 @@ export function studentFromCsv(row) {
   }
 
   return student
+}
+
+function isRealDate(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
+  const date = new Date(`${value}T00:00:00.000Z`)
+  return !Number.isNaN(date.valueOf()) && date.toISOString().slice(0, 10) === value
 }
 

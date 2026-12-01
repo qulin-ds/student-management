@@ -104,15 +104,26 @@ export async function handleRequest(request, response) {
       const current = new Map(
         currentStudents.map((student) => [Number(student.ISU), student]),
       )
-      const summary = { created: 0, updated: 0, skipped: 0, conflicts: [] }
-
-      for (const row of rows) {
+      const students = rows.map((row) => {
         const student = studentFromCsv(row)
-        const existing = current.get(student.ISU)
-        const snapshot = row._snapshot
-          ? JSON.parse(Buffer.from(row._snapshot, 'base64').toString('utf8'))
-          : null
+        let snapshot = null
+        if (row._snapshot) {
+          try {
+            snapshot = JSON.parse(Buffer.from(row._snapshot, 'base64').toString('utf8'))
+          } catch {
+            throw Object.assign(new Error(`Некорректный снимок CSV для ИСУ ${student.ISU}.`), { status: 400 })
+          }
+        }
+        return { student, snapshot }
+      })
+      const isuValues = students.map(({ student }) => student.ISU)
+      if (new Set(isuValues).size !== isuValues.length) {
+        throw Object.assign(new Error('В CSV обнаружены повторяющиеся ИСУ.'), { status: 400 })
+      }
 
+      const summary = { created: 0, updated: 0, skipped: 0, conflicts: [] }
+      const prepared = students.map(({ student, snapshot }) => {
+        const existing = current.get(student.ISU)
         if (existing) {
           const snapshotHash = snapshot
             ? createHash('sha256')
@@ -126,15 +137,22 @@ export async function handleRequest(request, response) {
 
           if (!sameAsExport) {
             summary.conflicts.push(student.ISU)
-            if (conflictMode === 'skip') {
-              summary.skipped += 1
-              continue
-            }
-            if (conflictMode === 'reject') {
-              continue
-            }
           }
+        }
+        return { student, existing }
+      })
+      if (summary.conflicts.length && conflictMode === 'reject') {
+        summary.skipped = summary.conflicts.length
+        return sendJson(response, 409, summary)
+      }
 
+      for (const { student, existing } of prepared) {
+        if (existing && summary.conflicts.includes(student.ISU) && conflictMode === 'skip') {
+          summary.skipped += 1
+          continue
+        }
+
+        if (existing) {
           const result = await javaRequest(
             token,
             `/admin/students/${student.ISU}`,

@@ -17,6 +17,13 @@ export interface StudentChangedEvent {
   student: StudentDto
 }
 
+export interface StudentToast {
+  id: string
+  message: string
+}
+
+let toastTimer: ReturnType<typeof setTimeout> | undefined
+
 export function useStudents() {
   const { user } = useAuth()
   const api = useApi()
@@ -33,6 +40,7 @@ export function useStudents() {
     'students:realtime-events',
     () => [],
   )
+  const toast = useState<StudentToast | null>('students:toast', () => null)
 
   function listKey(filters: StudentSearchRequest) {
     const username = user.value?.username ?? 'guest'
@@ -55,6 +63,39 @@ export function useStudents() {
     ].slice(0, 100)
     const student = change.student
     const isu = Number(student.ISU)
+
+    const person = `${student.name} (ИСУ ${isu})`
+    if (change.action === 'created') {
+      toast.value = { id: change.eventId, message: `Добавлен студент: ${person}.` }
+    } else if (change.action === 'deleted') {
+      const deleted = change.previous ?? student
+      toast.value = {
+        id: change.eventId,
+        message: `Удалён студент: ${deleted.name} (ИСУ ${isu}).`,
+      }
+    } else {
+      const previous = change.previous
+      const labels: Partial<Record<keyof StudentDto, string>> = {
+        name: 'ФИО', group: 'группа', dormitory: 'общежитие', room: 'комната',
+        checkin_date: 'дата заселения', is_foreign: 'статус иностранного студента', note: 'заметка',
+      }
+      const changed = previous
+        ? (Object.keys(labels) as Array<keyof StudentDto>)
+          .filter((field) => previous[field] !== student[field])
+          .map((field) => labels[field])
+          .filter((label): label is string => Boolean(label))
+        : []
+      toast.value = {
+        id: change.eventId,
+        message: changed.length
+          ? `Изменён студент ${person}: ${changed.join(', ')}.`
+          : `Обновлены данные студента ${person}.`,
+      }
+    }
+    clearTimeout(toastTimer)
+    toastTimer = setTimeout(() => {
+      if (toast.value?.id === change.eventId) toast.value = null
+    }, 4000)
 
     app.runWithContext(() => {
       for (const key of Object.keys(times.value)) {
@@ -151,6 +192,7 @@ export function useStudents() {
     listKey,
     detailKey,
     applyStudentChange,
+    toast,
     remove,
     cached,
   }
