@@ -66,7 +66,7 @@ async function createStudent(payload: StudentCreateRequest) {
       throw new Error('Сервер не вернул ИСУ созданного студента')
     }
 
-    students.applyStudentChange(response.event)
+    students.handleStudentUpdate(response.event)
 
     await navigateTo(`/students/${response.data.ISU}`)
   } catch (cause) {

@@ -67,7 +67,7 @@ export async function requireUser(request, adminOnly = false) {
   return { user, token: accessToken(request) }
 }
 
-export async function javaRequest(token, path, options = {}) {
+export async function requestJavaApi(token, path, options = {}) {
   let response
   try {
     response = await fetch(`${javaApiBase}${path}`, {

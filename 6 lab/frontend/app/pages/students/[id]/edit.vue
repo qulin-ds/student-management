@@ -108,7 +108,7 @@ async function updateStudent(payload: StudentCreateRequest) {
       body: request,
     })
 
-    students.applyStudentChange(response.event)
+    students.handleStudentUpdate(response.event)
 
     await navigateTo(`/students/${isu.value}`)
   } catch (cause) {

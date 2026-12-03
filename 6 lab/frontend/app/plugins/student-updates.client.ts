@@ -1,5 +1,5 @@
 import type { CurrentUser } from '~~/shared/types/api'
-import type { StudentChangedEvent } from '~/composables/useStudents'
+import type { StudentUpdate } from '~/composables/useStudents'
 
 export default defineNuxtPlugin(() => {
   const { user } = useAuth()
@@ -14,10 +14,12 @@ export default defineNuxtPlugin(() => {
       return
     }
 
+    const session = user.value
     try {
-      user.value = await api<CurrentUser>('/auth/me')
+      const profile = await api<CurrentUser>('/auth/me')
+      if (user.value === session) user.value = profile
     } catch {
-      user.value = null
+      return
     }
   }, 8 * 60 * 1000)
 
@@ -33,21 +35,25 @@ export default defineNuxtPlugin(() => {
     if (disposed || !user.value) return
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
     socket = new WebSocket(`${protocol}//${window.location.host}/ws`)
+    const subscription = socket
     socket.addEventListener('open', () => {
       reconnectDelay = 1000
     })
     socket.addEventListener('message', (event) => {
+      if (socket !== subscription) return
       try {
-        const message = JSON.parse(String(event.data)) as StudentChangedEvent
-        if (message.type === 'student.changed' && message.eventId && message.student) {
-          students.applyStudentChange(message)
+        const message = JSON.parse(String(event.data)) as StudentUpdate | { type: 'connection.ready' }
+        if (message.type === 'connection.ready') {
+          students.refreshStudentCache()
+        } else if (message.eventId) {
+          students.handleStudentUpdate(message)
         }
       } catch {
         return
       }
     })
-    socket.addEventListener('close', scheduleReconnect, { once: true })
-    socket.addEventListener('error', () => socket?.close(), { once: true })
+    socket.addEventListener('close', () => { if (socket === subscription) scheduleReconnect() }, { once: true })
+    socket.addEventListener('error', () => subscription.close(), { once: true })
   }
 
   function scheduleReconnect() {
@@ -56,7 +62,10 @@ export default defineNuxtPlugin(() => {
     reconnectDelay = Math.min(reconnectDelay * 2, 30_000)
   }
 
-  const stopWatching = watch(() => user.value?.role, connect, { immediate: true })
+  const stopWatching = watch([() => user.value?.username, () => user.value?.role], () => {
+    students.toast.value = null
+    connect()
+  }, { immediate: true, flush: 'sync' })
   function cleanup() {
     disposed = true
     clearInterval(sessionTimer)
@@ -64,5 +73,5 @@ export default defineNuxtPlugin(() => {
     disconnect()
   }
 
-  window.addEventListener('beforeunload', cleanup, { once: true })
+  import.meta.hot?.dispose(cleanup)
 })

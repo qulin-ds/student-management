@@ -18,25 +18,8 @@ const loading = ref(false)
 const message = ref('')
 const conflictMode = ref<'reject' | 'skip' | 'overwrite'>('reject')
 const api = useApi()
-const realtimeEvents = useState<import('~/composables/useStudents').StudentChangedEvent[]>(
-  'students:realtime-events',
-  () => [],
-)
-
-watch(realtimeEvents, (events) => {
-  const liveEntries = events.map((event) => ({
-    eventId: event.eventId,
-    occurredAt: event.occurredAt,
-    actor: event.actor,
-    action: event.action,
-    studentIsu: event.student.ISU,
-  }))
-  const liveIds = new Set(liveEntries.map((entry) => entry.eventId))
-  entries.value = [
-    ...liveEntries,
-    ...entries.value.filter((entry) => !liveIds.has(entry.eventId)),
-  ].slice(0, 100)
-}, { immediate: true })
+const { auditRevision, handleStudentUpdate } = useStudents()
+watch(auditRevision, loadAudit)
 
 function selectFile(event: Event) {
   const input = event.target
@@ -48,18 +31,7 @@ async function loadAudit() {
   try {
     await api('/auth/me')
     const loadedEntries = await $fetch<AuditEntry[]>('/api/realtime/audit?limit=100')
-    const liveEntries = realtimeEvents.value.map((event) => ({
-      eventId: event.eventId,
-      occurredAt: event.occurredAt,
-      actor: event.actor,
-      action: event.action,
-      studentIsu: event.student.ISU,
-    }))
-    const liveIds = new Set(liveEntries.map((entry) => entry.eventId))
-    entries.value = [
-      ...liveEntries,
-      ...loadedEntries.filter((entry) => !liveIds.has(entry.eventId)),
-    ].slice(0, 100)
+    entries.value = loadedEntries
     message.value = ''
   } catch (cause) {
     const error = cause as { data?: { message?: string } }
@@ -79,6 +51,7 @@ async function importCsv() {
       created: number
       updated: number
       skipped: number
+      event?: import('~/composables/useStudents').StudentUpdate
       conflicts: number[]
     }>(`/api/realtime/import.csv?conflict=${conflictMode.value}`, {
       method: 'POST',
@@ -87,6 +60,7 @@ async function importCsv() {
         'Content-Type': 'text/csv; charset=utf-8',
       },
     })
+    if (result.event) handleStudentUpdate(result.event)
     const summary = [
       `Создано: ${result.created}`,
       `обновлено: ${result.updated}`,

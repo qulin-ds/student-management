@@ -11,8 +11,8 @@ export function useAuth() {
   const pending = useState('auth:pending', () => false)
   const api = useApi()
   const app = useNuxtApp()
-  const times = useState<Record<string, number>>(
-    'students:times',
+  const studentCacheFetchedAt = useState<Record<string, number>>(
+    'students:cache-fetched-at',
     () => ({}),
   )
 
@@ -20,7 +20,7 @@ export function useAuth() {
     app.runWithContext(() =>
       clearNuxtData((key) => key.startsWith('students:')),
     )
-    times.value = {}
+    studentCacheFetchedAt.value = {}
   }
 
   async function restoreSession(

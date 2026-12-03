@@ -24,26 +24,13 @@ const {
 const deleting = ref(false)
 const actionError = ref<RequestError | null>(null)
 
-if (error.value && errorStatus(error.value) === 404) {
-  throw createError({
-    statusCode: 404,
-    message: 'Студент не найден',
-  })
-}
+const missing = computed(() => error.value && errorStatus(error.value) === 404)
 
 watch(error, (cause) => {
   if (!cause) {
     return
   }
 
-  if (errorStatus(cause) === 404 && !deleting.value) {
-    showError(
-      createError({
-        statusCode: 404,
-        message: 'Студент не найден',
-      }),
-    )
-  }
 
   if (errorStatus(cause) === 403) {
     void navigateTo('/forbidden')
@@ -77,10 +64,10 @@ async function remove() {
     <h1>Карточка студента</h1>
 
     <LoadingIndicator :active="pending || deleting" />
-    <ErrorMessage :error="error || actionError" />
+    <ErrorMessage :error="missing ? actionError : error || actionError" />
 
     <button
-      v-if="error"
+      v-if="error && !missing"
       type="button"
       @click="refresh()"
     >
@@ -112,8 +99,8 @@ async function remove() {
       <dt>Заметка</dt>
       <dd>{{ student.note }}</dd>
     </dl>
-    <p v-else-if="student === null" role="status">
-      Студент удалён в другом окне.
+    <p v-else-if="missing" role="status">
+      Запись удалена или студент не найден.
     </p>
 
     <nav aria-label="Действия со студентом">

@@ -1,9 +1,10 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { auditFile } from './config.js'
+import { notifyStudentSubscribers } from './realtime.js'
 import { writeAudit } from './audit.js'
 import { csvDecode, csvEncode, studentFromCsv } from './csv.js'
-import { javaRequest, readBody, requireUser, sendJson } from './http.js'
+import { requestJavaApi, readBody, requireUser, sendJson } from './http.js'
 import { getAllStudents } from './students.js'
 
 export async function handleRequest(request, response) {
@@ -35,11 +36,11 @@ export async function handleRequest(request, response) {
         : `/admin/students/${isu}`
       const previous = request.method === 'POST'
         ? null
-        : (await javaRequest(token, `/user/students/${isu}`)).data
+        : (await requestJavaApi(token, `/user/students/${isu}`)).data
       const body = request.method === 'DELETE'
         ? undefined
         : (await readBody(request)).toString('utf8')
-      const result = await javaRequest(token, studentPath, {
+      const result = await requestJavaApi(token, studentPath, {
         method: request.method,
         ...(body === undefined
           ? {}
@@ -53,11 +54,14 @@ export async function handleRequest(request, response) {
           : 'updated'
 
       const audit = await writeAudit(user, action, saved, { previous })
+      const event = { type: 'student.changed', eventId: audit.eventId, occurredAt: audit.occurredAt,
+        actor: audit.actor, action, student: audit.student, previous }
+      notifyStudentSubscribers(event)
       if (request.method === 'DELETE') {
-        return sendJson(response, 200, { event: audit.event })
+        return sendJson(response, 200, { event })
       }
       const status = request.method === 'POST' ? 201 : 200
-      return sendJson(response, status, { ...result, event: audit.event })
+      return sendJson(response, status, { ...result, event })
     }
     if (url.pathname === '/api/realtime/audit' && request.method === 'GET') {
       await requireUser(request, true)
@@ -146,44 +150,50 @@ export async function handleRequest(request, response) {
         return sendJson(response, 409, summary)
       }
 
-      for (const { student, existing } of prepared) {
-        if (existing && summary.conflicts.includes(student.ISU) && conflictMode === 'skip') {
-          summary.skipped += 1
-          continue
-        }
+      let importEvent
+      try {
+        for (const { student, existing } of prepared) {
+          if (existing && summary.conflicts.includes(student.ISU) && conflictMode === 'skip') {
+            summary.skipped += 1
+            continue
+          }
 
-        if (existing) {
-          const result = await javaRequest(
-            token,
-            `/admin/students/${student.ISU}`,
-            {
-              method: 'PUT',
+          if (existing) {
+            const result = await requestJavaApi(
+              token,
+              `/admin/students/${student.ISU}`,
+              {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(student),
+              },
+            )
+            const saved = result.data
+            await writeAudit(user, 'rewrite', saved, {
+              source: 'csv',
+              previous: existing,
+            })
+            summary.updated += 1
+            current.set(student.ISU, saved)
+          } else {
+            const result = await requestJavaApi(token, '/admin/students', {
+              method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify(student),
-            },
-          )
-          const saved = result.data
-          await writeAudit(user, 'rewrite', saved, {
-            source: 'csv',
-            previous: existing,
-          })
-          summary.updated += 1
-          current.set(student.ISU, saved)
-        } else {
-          const result = await javaRequest(token, '/admin/students', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(student),
-          })
-          const saved = result.data
-          await writeAudit(user, 'rewrite', saved, { source: 'csv' })
-          summary.created += 1
-          current.set(student.ISU, saved)
+            })
+            const saved = result.data
+            await writeAudit(user, 'rewrite', saved, { source: 'csv' })
+            summary.created += 1
+            current.set(student.ISU, saved)
+          }
+        }
+      } finally {
+        if (summary.created + summary.updated > 0) {
+          importEvent = { type: 'students.imported', eventId: randomUUID(), created: summary.created, updated: summary.updated }
+          notifyStudentSubscribers(importEvent)
         }
       }
-      const hasRejectedConflicts =
-        summary.conflicts.length > 0 && conflictMode === 'reject'
-      return sendJson(response, hasRejectedConflicts ? 409 : 200, summary)
+      return sendJson(response, 200, { ...summary, event: importEvent })
     }
     sendJson(response, 404, { message: 'Маршрут не найден.' })
   } catch (error) {

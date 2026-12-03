@@ -1,12 +1,13 @@
 import { WebSocketServer } from 'ws'
 import { currentUser, requireUser } from './http.js'
 
-export const clients = new Set()
+const clients = new Set()
 
-export function broadcast(event) {
-  const message = JSON.stringify(event)
-  for (const socket of clients) {
-    if (socket.readyState === 1) socket.send(message)
+export function notifyStudentSubscribers(adminEvent) {
+  const adminMessage = JSON.stringify(adminEvent)
+  const userMessage = JSON.stringify({ type: 'students.invalidated', eventId: adminEvent.eventId })
+  for (const client of clients) {
+    if (client.readyState === 1) client.send(client.role === 'ADMIN' ? adminMessage : userMessage)
   }
 }
 
@@ -18,11 +19,12 @@ export function attachRealtime(server) {
       const url = new URL(request.url ?? '/', 'http://localhost')
       const origin = request.headers.origin
       const host = request.headers.host
-      if (url.pathname !== '/ws' || !origin || new URL(origin).host !== host) {
+      if (url.pathname !== '/ws' || !origin || origin !== `${request.headers['x-forwarded-proto'] ?? 'http'}://${host}`) {
         throw new Error('Недопустимый источник соединения.')
       }
-      const { token } = await requireUser(request)
+      const { user, token } = await requireUser(request)
       webSockets.handleUpgrade(request, socket, head, (client) => {
+        client.role = user.role
         clients.add(client)
         client.accessToken = token
         client.isAlive = true
@@ -48,7 +50,9 @@ export function attachRealtime(server) {
       }
       client.isAlive = false
       client.ping()
-      currentUser(client.accessToken).catch(() => {
+      currentUser(client.accessToken).then(user => {
+        if (user.role !== client.role) client.terminate()
+      }).catch(() => {
         client.terminate()
         clients.delete(client)
       })
