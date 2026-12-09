@@ -1,13 +1,11 @@
 import type { CurrentUser } from '~~/shared/types/api'
-import type { StudentUpdate } from '~/composables/useStudents'
 
 export default defineNuxtPlugin(() => {
   const { user } = useAuth()
   const api = useApi()
   const students = useStudents()
-  let socket: WebSocket | undefined
-  let reconnectTimer: ReturnType<typeof setTimeout> | undefined
-  let reconnectDelay = 1000
+  let source: EventSource | undefined
+  let version: string | undefined
   let disposed = false
   const sessionTimer = setInterval(async () => {
     if (!user.value) {
@@ -23,43 +21,17 @@ export default defineNuxtPlugin(() => {
     }
   }, 8 * 60 * 1000)
 
-  function disconnect() {
-    clearTimeout(reconnectTimer)
-    reconnectTimer = undefined
-    socket?.close()
-    socket = undefined
-  }
-
   function connect() {
-    disconnect()
+    source?.close()
+    source = undefined
     if (disposed || !user.value) return
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-    socket = new WebSocket(`${protocol}//${window.location.host}/ws`)
-    const subscription = socket
-    socket.addEventListener('open', () => {
-      reconnectDelay = 1000
+    source = new EventSource('/api/backend/user/students/events')
+    source.addEventListener('students-version', (event) => {
+      const currentVersion = (event as MessageEvent<string>).data
+      if (currentVersion === version) return
+      version = currentVersion
+      students.refreshStudentCache()
     })
-    socket.addEventListener('message', (event) => {
-      if (socket !== subscription) return
-      try {
-        const message = JSON.parse(String(event.data)) as StudentUpdate | { type: 'connection.ready' }
-        if (message.type === 'connection.ready') {
-          students.refreshStudentCache()
-        } else if (message.eventId) {
-          students.handleStudentUpdate(message)
-        }
-      } catch {
-        return
-      }
-    })
-    socket.addEventListener('close', () => { if (socket === subscription) scheduleReconnect() }, { once: true })
-    socket.addEventListener('error', () => subscription.close(), { once: true })
-  }
-
-  function scheduleReconnect() {
-    if (disposed || !user.value) return
-    reconnectTimer = setTimeout(connect, reconnectDelay)
-    reconnectDelay = Math.min(reconnectDelay * 2, 30_000)
   }
 
   const stopWatching = watch([() => user.value?.username, () => user.value?.role], () => {
@@ -70,7 +42,8 @@ export default defineNuxtPlugin(() => {
     disposed = true
     clearInterval(sessionTimer)
     stopWatching()
-    disconnect()
+    source?.close()
+    source = undefined
   }
 
   import.meta.hot?.dispose(cleanup)

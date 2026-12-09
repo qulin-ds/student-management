@@ -1,7 +1,9 @@
 package dev.geeks.studentmanagement.student;
 
+import dev.geeks.studentmanagement.audit.AuditService;
 import dev.geeks.studentmanagement.student.dto.*;
 import jakarta.validation.Valid;
+import java.util.List;
 import java.util.Map;
 import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
@@ -13,10 +15,13 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 public class StudentController {
   private final StudentService service;
   private final StudentChanges changes;
+  private final AuditService audit;
 
-  public StudentController(StudentService service, StudentChanges changes) {
+  public StudentController(
+      StudentService service, StudentChanges changes, AuditService audit) {
     this.service = service;
     this.changes = changes;
+    this.audit = audit;
   }
 
   @GetMapping(value = "/api/user/students/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
@@ -64,26 +69,30 @@ public class StudentController {
   }
 
   @PostMapping("/api/admin/students")
-  public ResponseEntity<Map<String, StudentDto>> createStudent(
+  public ResponseEntity<Map<String, Object>> createStudent(
       @Valid @RequestBody StudentCreateRequest r) {
-    return ResponseEntity.status(201).body(Map.of("data", service.create(r)));
+    return ResponseEntity.status(201).body(service.create(r));
   }
 
   @DeleteMapping("/api/admin/students/{isu}")
-  public ResponseEntity<Void> deleteStudent(@PathVariable Integer isu) {
-    service.delete(isu);
-    return ResponseEntity.noContent().build();
+  public ResponseEntity<Map<String, Object>> deleteStudent(@PathVariable Integer isu) {
+    return ResponseEntity.ok(service.delete(isu));
   }
 
   @PutMapping("/api/admin/students/{isu}")
-  public Map<String, StudentDto> replaceStudent(
+  public Map<String, Object> replaceStudent(
       @PathVariable Integer isu, @Valid @RequestBody StudentCreateRequest r) {
-    return Map.of("data", service.replace(isu, r));
+    return service.replace(isu, r);
   }
 
   @PatchMapping("/api/admin/students/{isu}")
-  public Map<String, StudentDto> patchStudent(
+  public Map<String, Object> patchStudent(
       @PathVariable Integer isu, @RequestBody StudentUpdateRequest r) {
-    return Map.of("data", service.patch(isu, r));
+    return service.patch(isu, r);
+  }
+
+  @GetMapping("/api/admin/audit")
+  public List<Map<String, Object>> audit(@RequestParam(defaultValue = "100") int limit) {
+    return audit.latest(limit);
   }
 }

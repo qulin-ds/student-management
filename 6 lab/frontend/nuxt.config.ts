@@ -5,11 +5,9 @@ export default defineNuxtConfig({
   css: ['~/assets/css/base.css', '~/assets/css/app.css'],
   runtimeConfig: {
     javaApiBase: 'http://localhost:8080/api',
-    nodeApiBase: 'http://localhost:3001',
     cookieSecure: false,
     public: {
       apiBase: '/api/backend',
-      realtimeApiBase: '/api/realtime',
     },
   },
   routeRules: {

@@ -1,5 +1,6 @@
 package dev.geeks.studentmanagement.student;
 
+import dev.geeks.studentmanagement.audit.AuditService;
 import dev.geeks.studentmanagement.common.exception.ConflictException;
 import dev.geeks.studentmanagement.common.exception.NotFoundException;
 import dev.geeks.studentmanagement.student.dto.PageResponse;
@@ -14,6 +15,8 @@ import jakarta.persistence.criteria.Predicate;
 import jakarta.validation.Validator;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Set;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.PageRequest;
@@ -31,12 +34,17 @@ public class StudentService {
   private final StudentRepository repository;
   private final Validator validator;
   private final ApplicationEventPublisher events;
+  private final AuditService audit;
 
   public StudentService(
-      StudentRepository repository, Validator validator, ApplicationEventPublisher events) {
+      StudentRepository repository,
+      Validator validator,
+      ApplicationEventPublisher events,
+      AuditService audit) {
     this.repository = repository;
     this.validator = validator;
     this.events = events;
+    this.audit = audit;
   }
 
   @Transactional(readOnly = true)
@@ -116,16 +124,19 @@ public class StudentService {
   }
 
   @Transactional
-  public void delete(Integer isu) {
+  public Map<String, Object> delete(Integer isu) {
     var student =
         repository.findById(isu).orElseThrow(() -> new NotFoundException("Студент не найден"));
 
+    var previous = StudentMapper.toDto(student);
     repository.delete(student);
+    var event = audit.record("deleted", previous, previous);
     events.publishEvent(new StudentChanges.Changed());
+    return Map.of("event", event);
   }
 
   @Transactional
-  public StudentDto create(StudentCreateRequest request) {
+  public Map<String, Object> create(StudentCreateRequest request) {
     LocalDate date;
 
     try {
@@ -146,13 +157,18 @@ public class StudentService {
 
     var student = StudentMapper.fromCreateRequest(request);
     var savedStudent = repository.saveAndFlush(student);
+    var dto = StudentMapper.toDto(savedStudent);
+    var event = audit.record("created", dto, null);
     events.publishEvent(new StudentChanges.Changed());
 
-    return StudentMapper.toDto(savedStudent);
+    Map<String, Object> response = new LinkedHashMap<>();
+    response.put("data", dto);
+    response.put("event", event);
+    return response;
   }
 
   @Transactional
-  public StudentDto replace(Integer isu, StudentCreateRequest request) {
+  public Map<String, Object> replace(Integer isu, StudentCreateRequest request) {
     var student =
         repository.findById(isu).orElseThrow(() -> new NotFoundException("Студент не найден"));
 
@@ -174,6 +190,7 @@ public class StudentService {
           HttpStatus.UNPROCESSABLE_ENTITY, "Дата заселения должна быть с 2016 года и не в будущем");
     }
 
+    var previous = StudentMapper.toDto(student);
     student.setName(request.name());
     student.setGroup(request.group());
     student.setDormitory(request.dormitory());
@@ -183,12 +200,17 @@ public class StudentService {
     student.setNote(request.note() == null ? "" : request.note());
 
     var savedStudent = repository.saveAndFlush(student);
+    var dto = StudentMapper.toDto(savedStudent);
+    var event = audit.record("updated", dto, previous);
     events.publishEvent(new StudentChanges.Changed());
-    return StudentMapper.toDto(savedStudent);
+    Map<String, Object> response = new LinkedHashMap<>();
+    response.put("data", dto);
+    response.put("event", event);
+    return response;
   }
 
   @Transactional
-  public StudentDto patch(Integer isu, StudentUpdateRequest request) {
+  public Map<String, Object> patch(Integer isu, StudentUpdateRequest request) {
     var student =
         repository.findById(isu).orElseThrow(() -> new NotFoundException("Студент не найден"));
 

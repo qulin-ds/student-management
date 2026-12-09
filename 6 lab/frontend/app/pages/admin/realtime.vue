@@ -16,7 +16,7 @@ const entries = ref<AuditEntry[]>([])
 const selectedFile = ref<File | null>(null)
 const loading = ref(false)
 const message = ref('')
-const conflictMode = ref<'reject' | 'skip' | 'overwrite'>('reject')
+const conflictMode = ref<'skip' | 'overwrite'>('skip')
 const api = useApi()
 const { auditRevision, handleStudentUpdate } = useStudents()
 watch(auditRevision, loadAudit)
@@ -30,7 +30,7 @@ async function loadAudit() {
   loading.value = true
   try {
     await api('/auth/me')
-    const loadedEntries = await $fetch<AuditEntry[]>('/api/realtime/audit?limit=100')
+    const loadedEntries = await api<AuditEntry[]>('/admin/audit?limit=100')
     entries.value = loadedEntries
     message.value = ''
   } catch (cause) {
@@ -124,7 +124,6 @@ onMounted(loadAudit)
       <input id="csv-file" type="file" accept=".csv,text/csv" @change="selectFile">
       <label for="conflict-mode">Если строка изменилась после экспорта</label>
       <select id="conflict-mode" v-model="conflictMode">
-        <option value="reject">Отклонить строку</option>
         <option value="skip">Пропустить строку</option>
         <option value="overwrite">Перезаписать строку</option>
       </select>

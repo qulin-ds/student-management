@@ -31,15 +31,7 @@ export function useApi() {
 
     const headers = new Headers(options.headers)
     headers.set('x-student-client', '1')
-    const studentMutation = path.match(/^\/admin\/students(?:\/(\d+))?$/)
-    const method = String(options.method ?? 'GET').toUpperCase()
-    const isStudentMutation =
-      studentMutation && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)
-    const requestUrl = isStudentMutation
-      ? `${config.public.realtimeApiBase}/students${
-          studentMutation[1] ? `/${studentMutation[1]}` : ''
-        }`
-      : `${config.public.apiBase}${path}`
+    const requestUrl = `${config.public.apiBase}${path}`
 
     if (import.meta.server) {
       headers.set(
