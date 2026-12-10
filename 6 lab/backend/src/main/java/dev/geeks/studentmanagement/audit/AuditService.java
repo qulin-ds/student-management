@@ -22,7 +22,8 @@ public class AuditService {
     this.mapper = mapper;
   }
 
-  public Map<String, Object> record(String action, StudentDto student, StudentDto previous) {
+  public Map<String, Object> record(AuditAction action, StudentDto student, StudentDto previous) {
+    String actionName = action.name().toLowerCase(java.util.Locale.ROOT);
     String eventId = UUID.randomUUID().toString();
     Instant occurredAt = Instant.now();
     String actor = SecurityContextHolder.getContext().getAuthentication().getName();
@@ -34,7 +35,7 @@ public class AuditService {
             eventId,
             occurredAt,
             actor,
-            action,
+            actionName,
             student.ISU(),
             studentJson,
             write(details)));
@@ -43,7 +44,7 @@ public class AuditService {
     event.put("eventId", eventId);
     event.put("occurredAt", occurredAt.toString());
     event.put("actor", actor);
-    event.put("action", action);
+    event.put("action", actionName);
     event.put("student", student);
     event.put("previous", previous);
     return event;

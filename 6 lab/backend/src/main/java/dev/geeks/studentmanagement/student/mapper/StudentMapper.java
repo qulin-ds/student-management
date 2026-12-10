@@ -28,7 +28,7 @@ public class StudentMapper {
     student.setRoom(request.room());
     student.setCheckinDate(LocalDate.parse(request.checkinDate()));
     student.setIsForeign(request.isForeign());
-    student.setNote(request.note());
+    student.setNote(request.note() == null ? "" : request.note());
 
     return student;
   }

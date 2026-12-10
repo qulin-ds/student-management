@@ -1,5 +1,6 @@
 package dev.geeks.studentmanagement.student;
 
+import dev.geeks.studentmanagement.audit.AuditAction;
 import dev.geeks.studentmanagement.audit.AuditService;
 import dev.geeks.studentmanagement.common.exception.ConflictException;
 import dev.geeks.studentmanagement.common.exception.NotFoundException;
@@ -130,7 +131,7 @@ public class StudentService {
 
     var previous = StudentMapper.toDto(student);
     repository.delete(student);
-    var event = audit.record("deleted", previous, previous);
+    var event = audit.record(AuditAction.DELETED, previous, previous);
     events.publishEvent(new StudentChanges.Changed());
     return Map.of("event", event);
   }
@@ -158,7 +159,7 @@ public class StudentService {
     var student = StudentMapper.fromCreateRequest(request);
     var savedStudent = repository.saveAndFlush(student);
     var dto = StudentMapper.toDto(savedStudent);
-    var event = audit.record("created", dto, null);
+    var event = audit.record(AuditAction.CREATED, dto, null);
     events.publishEvent(new StudentChanges.Changed());
 
     Map<String, Object> response = new LinkedHashMap<>();
@@ -201,7 +202,7 @@ public class StudentService {
 
     var savedStudent = repository.saveAndFlush(student);
     var dto = StudentMapper.toDto(savedStudent);
-    var event = audit.record("updated", dto, previous);
+    var event = audit.record(AuditAction.UPDATED, dto, previous);
     events.publishEvent(new StudentChanges.Changed());
     Map<String, Object> response = new LinkedHashMap<>();
     response.put("data", dto);

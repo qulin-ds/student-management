@@ -1,6 +1,8 @@
 package dev.geeks.studentmanagement.audit;
 
+import dev.geeks.studentmanagement.auth.model.InstantTimestampConverter;
 import jakarta.persistence.Column;
+import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
@@ -12,7 +14,8 @@ public class AuditEntry {
   @Id
   private String eventId;
 
-  @Column(nullable = false)
+  @Convert(converter = InstantTimestampConverter.class)
+  @Column(nullable = false, columnDefinition = "TIMESTAMP WITH TIME ZONE")
   private Instant occurredAt;
 
   @Column(nullable = false)

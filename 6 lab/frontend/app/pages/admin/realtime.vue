@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import { errorStatus } from '~~/shared/utils/api-error'
+
+const serverError502 = 'Ошибка 502 — ошибка на стороне сервера.'
+
 definePageMeta({
   requiresAuth: true,
   roles: ['ADMIN'],
@@ -80,6 +84,10 @@ async function importCsv() {
         conflicts?: number[]
       }
     }
+    if (errorStatus(cause) === 502) {
+      message.value = serverError502
+      return
+    }
     const conflicts = error.data?.conflicts
     if (conflicts?.length) {
       message.value = [
@@ -99,9 +107,16 @@ async function importCsv() {
 async function exportCsv() {
   try {
     await api('/auth/me')
-    window.location.assign('/api/realtime/export.csv')
-  } catch {
-    message.value = 'Сессия не подтверждена. Войдите снова.'
+    const file = await $fetch<Blob>('/api/realtime/export.csv', { responseType: 'blob', retry: 0 })
+    const url = URL.createObjectURL(file)
+    const download = document.createElement('a')
+    download.href = url
+    download.download = 'students.csv'
+    download.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+    message.value = ''
+  } catch (cause) {
+    message.value = errorStatus(cause) === 502 ? serverError502 : 'Не удалось скачать CSV.'
   }
 }
 
@@ -111,7 +126,7 @@ onMounted(loadAudit)
 <template>
   <section>
     <h1>Журнал и обмен CSV</h1>
-    <p>Изменения студентов поступают администраторам через WebSocket.</p>
+    <p>Изменения студентов поступают всем вошедшим пользователям через SSE.</p>
 
     <section aria-labelledby="csv-title">
       <h2 id="csv-title">CSV</h2>

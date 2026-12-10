@@ -29,12 +29,15 @@ export default defineNuxtPlugin(() => {
     source.addEventListener('students-version', (event) => {
       const currentVersion = (event as MessageEvent<string>).data
       if (currentVersion === version) return
+      const initial = version === undefined
       version = currentVersion
-      students.refreshStudentCache()
+      if (initial) students.refreshStudentCache()
+      else students.handleStudentUpdate({ type: 'students.invalidated', eventId: currentVersion })
     })
   }
 
   const stopWatching = watch([() => user.value?.username, () => user.value?.role], () => {
+    version = undefined
     students.toast.value = null
     connect()
   }, { immediate: true, flush: 'sync' })
