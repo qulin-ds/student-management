@@ -31,6 +31,7 @@ export default defineEventHandler(async (event) => {
     { method: 'PUT', path: /^admin\/students\/\d+$/ },
     { method: 'PATCH', path: /^admin\/students\/\d+$/ },
     { method: 'DELETE', path: /^admin\/students\/\d+$/ },
+    { method: 'GET', path: /^admin\/audit$/ },
   ]
 
   const isAllowed = allowedRoutes.some((route) => {
@@ -133,7 +134,7 @@ export default defineEventHandler(async (event) => {
 
   if (!access && !refresh) return unauthorized()
   const body: unknown = method === 'GET' || method === 'DELETE' ? undefined : await readBody(event)
-  const query = path === 'user/students'
+  const query = ['user/students', 'admin/audit'].includes(path)
     ? new URLSearchParams(getQuery(event) as Record<string, string>).toString()
     : ''
   const target = `${path}${query ? `?${query}` : ''}`
@@ -141,53 +142,14 @@ export default defineEventHandler(async (event) => {
   if (connection) {
     event.node.res.once('close', () => connection.abort())
   }
-  const mutation =
-    method === 'POST' && path === 'admin/students'
-      ? 'created'
-      : ['PUT', 'PATCH'].includes(method)
-          && /^admin\/students\/\d+$/.test(path)
-        ? 'updated'
-        : method === 'DELETE' && /^admin\/students\/\d+$/.test(path)
-          ? 'deleted'
-          : undefined
-  const request = (token?: string) => {
-    if (!mutation) {
-      return requestBackend(
-        config.javaApiBase,
-        target,
-        method,
-        body,
-        token,
-        connection?.signal,
-      )
-    }
-
-    const studentPath = path === 'admin/students'
-      ? ''
-      : `/${path.split('/').at(-1)}`
-
-    return fetch(
-      `${config.nodeApiBase}/api/realtime/students${studentPath}`,
-      {
-        method,
-        headers: {
-          Accept: 'application/json',
-          Authorization: `Bearer ${token}`,
-          ...(body === undefined
-            ? {}
-            : { 'Content-Type': 'application/json' }),
-        },
-        body: body === undefined ? undefined : JSON.stringify(body),
-        signal: AbortSignal.timeout(15_000),
-      },
-    ).then(async (response) => ({
-      status: response.status,
-      data:
-        response.status === 204
-          ? undefined
-          : await response.json().catch(() => null),
-    }))
-  }
+  const request = (token?: string) => requestBackend(
+    config.javaApiBase,
+    target,
+    method,
+    body,
+    token,
+    connection?.signal,
+  )
   let result = await request(access)
   if (result.status === 401 && refresh) {
     const rotated = await rotateSession(config.javaApiBase, refresh)

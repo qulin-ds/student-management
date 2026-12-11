@@ -9,8 +9,6 @@ services:
     depends_on:
       frontend:
         condition: service_started
-      node-backend:
-        condition: service_healthy
 
   frontend:
     build:
@@ -33,10 +31,7 @@ services:
       target: realtime-backend
     environment:
       JAVA_API_BASE: http://java-backend:8080/api
-      DATA_DIRECTORY: /app/data
       PORT: 3001
-    volumes:
-      - audit-data:/app/data
     healthcheck:
       test:
         - CMD
@@ -87,6 +82,8 @@ services:
 
   db:
     image: postgres:18-alpine
+    ports:
+      - "5433:5432"
     environment:
       POSTGRES_DB: student_management
       POSTGRES_USER: student
@@ -101,5 +98,4 @@ services:
 
 volumes:
   postgres-data:
-  audit-data:
   jwt-keys:
