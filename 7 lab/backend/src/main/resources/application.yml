@@ -1,0 +1,37 @@
+server:
+  port: ${SERVER_PORT:8080}
+spring:
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration
+  application:
+    name: student-management
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/student_management}
+    username: ${DB_USERNAME:postgres}
+    password: ${DB_PASSWORD}
+  jpa:
+    properties:
+      eclipselink:
+        weaving: false
+        ddl-generation: ${DB_DDL_GENERATION:none}
+        ddl-generation.output-mode: database
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
+app:
+  admin:
+    username: ${ADMIN_USERNAME:}
+    email: ${ADMIN_EMAIL:}
+    password: ${ADMIN_PASSWORD:}
+  jwt:
+    access-secret: ${JWT_ACCESS_SECRET:}
+    refresh-secret: ${JWT_REFRESH_SECRET:}
+    access-ttl-minutes: ${JWT_ACCESS_TTL_MINUTES:15}
+    refresh-ttl-days: ${JWT_REFRESH_TTL_DAYS:30}
+  auth:
+    refresh-cleanup-cron: ${REFRESH_CLEANUP_CRON:0 0 3 * * *}
+logging:
+  level:
+    root: info
+    dev.geeks.studentmanagement: info

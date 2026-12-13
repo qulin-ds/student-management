@@ -59,6 +59,7 @@ Java проверяет JWT и роль: USER читает студентов, A
 | [docs](docs/) | Описание первых работ и архив исходного README | [Лабораторные №1–2](docs/labs-1-2.md) |
 | [5 lab](5%20lab/) | Nuxt frontend с SSR, серверным транспортом и тестами | [Запуск, архитектура и проверки](5%20lab/README.md) |
 | [6 lab](6%20lab/) | Копии Java backend и Nuxt frontend, Node.js realtime backend, Nginx и Docker Compose | [Запуск, CSV, журнал и WebSocket](6%20lab/README.md) |
+| [7 lab](7%20lab/) | Nuxt-страница RAG, Telegram MTProto, очередь Redis/BullMQ, Qdrant и Ollama | [Запуск и настройка](7%20lab/README.md) |
 | [lectures](lectures/) | Презентации курса в PDF | [Каталог лекций](lectures/README.md) |
 
 Настройки окружения описаны в README соответствующей работы. Настоящие `.env`, пароли, JWT-ключи и дампы с персональными данными не публикуются; для настройки используются безопасные `.env.example`.
