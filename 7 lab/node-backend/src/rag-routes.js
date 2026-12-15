@@ -1,6 +1,6 @@
 import { requireUser, readBody, sendJson } from './http.js'
 import { startIndexJob, getJob, getIndexStats, ragQueue } from './jobs.js'
-import { embed } from './models.js'
+import { embed, generateAnswer } from './models.js'
 import { searchChunks } from './vector-store.js'
 
 function badRequest(message) {
