@@ -100,6 +100,7 @@ function sourcesFrom(chunks, question) {
       const lineTerms = normalizedTerms(lines[index])
       if (!topicTerms.some((queryTerm) => lineTerms.some((term) => sameTopic(term, queryTerm)))) continue
       selected.add(index)
+      if (lines[index + 1] && priceMessage.test(lines[index + 1])) selected.add(index + 1)
       if (isBoardGameQuery && hasBoardGameContext(lineTerms)) {
         for (let next = index + 1; next < lines.length && selected.size < 8; next += 1) {
           if (!/^\s*(?:\d+[.)]|[•*-])/u.test(lines[next])) break
