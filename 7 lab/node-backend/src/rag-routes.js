@@ -123,14 +123,12 @@ export async function handleRagRequest(request, response, url) {
         sources: [],
       })
     }
-    const sellers = matches
-      .filter((message) => /(?:^|[^\p{L}])(?:продам|продаю|продается|продаются|в продаже|отдам|уступлю)(?=$|[^\p{L}])/iu.test(message.text))
-      .map((message) => message.author || 'неизвестный автор')
-    const uniqueSellers = [...new Set(sellers)]
-    const answer = uniqueSellers.length
-      ? `Найдено подходящих сообщений: ${matches.length}. Предложения размещали: ${uniqueSellers.slice(0, 5).join(', ')}${uniqueSellers.length > 5 ? ' и другие' : ''}.`
-      : `Найдено подходящих сообщений: ${matches.length}. Ниже приведены сообщения по теме вопроса.`
-    return sendJson(response, 200, { matchCount: matches.length, answer, sources: matches.slice(0, 10) })
+    const answer = await generateAnswer(question, matches)
+    return sendJson(response, 200, {
+      matchCount: matches.length,
+      answer,
+      sources: matches.slice(0, 10),
+    })
   }
   return sendJson(response, 404, { message: 'Маршрут RAG не найден.' })
 }
