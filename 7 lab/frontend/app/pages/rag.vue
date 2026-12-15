@@ -237,7 +237,7 @@ onBeforeUnmount(() => {
     <section class="question-card" aria-labelledby="question-title">
       <h2 id="question-title">Вопрос по переписке</h2>
       <form @submit.prevent="ask">
-        <label for="rag-question">Например: «Кто продаёт зимние шины и по какой цене?»</label>
+        <label for="rag-question">Например: «Кто продаёт настольные игры и по какой цене?»</label>
         <textarea id="rag-question" v-model="question" rows="3" maxlength="1000" required minlength="3" placeholder="Введите вопрос об объявлениях…" />
         <button class="primary-button" type="submit" :disabled="asking || question.trim().length < 3">
           {{ asking ? 'Ищем в сообщениях…' : 'Найти ответ' }}

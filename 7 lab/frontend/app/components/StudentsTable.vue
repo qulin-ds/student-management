@@ -30,11 +30,7 @@ defineEmits<{
             <button class="sort-button" @click="$emit('sort', 'name')">ФИО</button>
           </th>
           <th>Группа</th>
-          <th>Общежитие</th>
-          <th>Комната</th>
-          <th>Дата</th>
           <th>Иностранец</th>
-          <th>Заметка</th>
           <th>Действия</th>
         </tr>
       </thead>
@@ -44,27 +40,23 @@ defineEmits<{
           <td>{{ student.ISU }}</td>
           <td>{{ student.name }}</td>
           <td>{{ student.group }}</td>
-          <td>{{ student.dormitory }}</td>
-          <td>{{ student.room }}</td>
-          <td>{{ student.checkin_date }}</td>
           <td>{{ student.is_foreign ? 'Да' : 'Нет' }}</td>
-          <td>{{ student.note }}</td>
           <td>
             <div class="student-row-actions">
-            <NuxtLink class="button-link" :to="`/students/${student.ISU}`">Открыть</NuxtLink>
+              <NuxtLink class="button-link" :to="`/students/${student.ISU}`">Открыть</NuxtLink>
 
-            <template v-if="isAdmin">
-              ·
-              <NuxtLink class="button-link" :to="`/students/${student.ISU}/edit`">
-                Изменить
-              </NuxtLink>
-              <button
-                :disabled="pending"
-                @click="$emit('remove', student.ISU)"
-              >
-                Удалить
-              </button>
-            </template>
+              <template v-if="isAdmin">
+                <NuxtLink class="button-link" :to="`/students/${student.ISU}/edit`">
+                  Изменить
+                </NuxtLink>
+                <button
+                  class="button-link"
+                  :disabled="pending"
+                  @click="$emit('remove', student.ISU)"
+                >
+                  Удалить
+                </button>
+              </template>
             </div>
           </td>
         </tr>
@@ -83,8 +75,11 @@ defineEmits<{
 
 .student-row-actions .button-link,
 .student-row-actions button {
-  width: 6.5rem;
+  box-sizing: border-box;
+  flex: 0 0 7.5rem;
+  width: 7.5rem;
   height: 2.5rem;
   margin: 0;
+  white-space: nowrap;
 }
 </style>
