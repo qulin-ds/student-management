@@ -1,3 +1,4 @@
+import { readFile, writeFile } from 'node:fs/promises'
 import { createInterface } from 'node:readline/promises'
 import { stdin, stdout } from 'node:process'
 import { TelegramClient } from 'teleproto'
@@ -22,8 +23,14 @@ try {
     emailVerification: () => ask('Код из почты (если запрошен): '),
     onError: (error) => console.error(error.message),
   })
-  console.log('\nДобавьте эту строку в TELEGRAM_SESSION в файле 7 lab/.env:\n')
-  console.log(client.session.save())
+  const path = new URL('../../.env', import.meta.url)
+  const env = await readFile(path, 'utf8')
+  const entry = 'TELEGRAM_SESSION=' + client.session.save()
+  const updated = /^TELEGRAM_SESSION=/m.test(env)
+    ? env.replace(/^TELEGRAM_SESSION=.*$/m, () => entry)
+    : env + '\n' + entry + '\n'
+  await writeFile(path, updated, { mode: 0o600 })
+  console.log('Сессия сохранена в .env. Перезапустите node-backend через docker compose up -d node-backend.')
 } finally {
   await client.disconnect().catch(() => {})
   prompt.close()

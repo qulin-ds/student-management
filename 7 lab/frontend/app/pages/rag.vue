@@ -53,6 +53,8 @@ const job = ref<RagJob | null>(null)
 const stats = ref<IndexStats>({})
 const indexLoading = ref(false)
 const socketState = ref<'connecting' | 'connected' | 'disconnected'>('connecting')
+const telegramConfigured = ref<boolean | null>(null)
+let disposed = false
 let socket: WebSocket | undefined
 let reconnectTimer: ReturnType<typeof setTimeout> | undefined
 let statusTimer: ReturnType<typeof setInterval> | undefined
@@ -74,8 +76,8 @@ function formatDate(value: string) {
   if (Number.isNaN(date.getTime())) return value
   return new Intl.DateTimeFormat('ru-RU', {
     timeZone: 'Europe/Moscow',
-    dateStyle: 'medium',
-    timeStyle: 'short',
+    day: '2-digit', month: '2-digit', year: 'numeric',
+    hour: '2-digit', minute: '2-digit',
   }).format(date)
 }
 
@@ -87,7 +89,8 @@ function apiError(cause: unknown, fallback: string) {
 
 async function loadStatus() {
   try {
-    const result = await $fetch<{ jobs: RagJob[]; stats?: IndexStats }>('/api/rag/status')
+    const result = await $fetch<{ jobs: RagJob[]; telegramConfigured: boolean; stats?: IndexStats }>('/api/rag/status')
+    telegramConfigured.value = result.telegramConfigured
     stats.value = result.stats ?? {}
     const latest = result.jobs.find((item) => ['active', 'waiting', 'delayed'].includes(item.state))
       ?? result.jobs.sort((a, b) => (b.timestamp ?? 0) - (a.timestamp ?? 0))[0]
@@ -130,6 +133,7 @@ function connectSocket() {
   })
   socket.addEventListener('close', () => {
     socketState.value = 'disconnected'
+    if (disposed) return
     reconnectTimer = setTimeout(connectSocket, 3000)
   })
   socket.addEventListener('error', () => socket?.close())
@@ -177,6 +181,7 @@ onMounted(() => {
   statusTimer = setInterval(() => { void loadStatus() }, 5000)
 })
 onBeforeUnmount(() => {
+  disposed = true
   if (reconnectTimer) clearTimeout(reconnectTimer)
   if (statusTimer) clearInterval(statusTimer)
   socket?.close()
@@ -202,11 +207,15 @@ onBeforeUnmount(() => {
           <h2 id="index-title">Индекс чата</h2>
           <p>Сервис загружает историю напрямую из Telegram и проверяет новые сообщения каждую минуту.</p>
         </div>
-        <button type="button" class="primary-button" :disabled="indexLoading || ['active', 'waiting', 'delayed'].includes(job?.state ?? '')" @click="startIndexing">
+        <button type="button" class="primary-button" :disabled="!telegramConfigured || indexLoading || ['active', 'waiting', 'delayed'].includes(job?.state ?? '')" @click="startIndexing">
           {{ indexLoading ? 'Запуск…' : 'Обновить из Telegram' }}
         </button>
       </div>
-      <div v-if="job" class="job-state" aria-live="polite">
+      <p v-if="telegramConfigured === false" class="error-text" role="alert">
+        Telegram не настроен. Заполните TELEGRAM_API_ID и TELEGRAM_API_HASH в .env,
+        выполните npm run telegram:login в node-backend и пересоздайте контейнер Node.js.
+      </p>
+      <div v-else-if="job" class="job-state" aria-live="polite">
         <p v-if="stats.messages" class="index-summary">
           В индексе: {{ Number(stats.messages).toLocaleString('ru-RU') }} сообщений ·
           {{ Number(stats.chunks ?? 0).toLocaleString('ru-RU') }} фрагментов
@@ -221,8 +230,8 @@ onBeforeUnmount(() => {
         <div v-if="['active', 'waiting', 'delayed'].includes(job.state)" class="progress-track" role="progressbar" :aria-valuenow="progressPercent" aria-valuemin="0" aria-valuemax="100">
           <span :style="{ width: `${progressPercent}%` }" />
         </div>
-        <p v-if="job.progress?.totalChunks">
-          Фрагментов обработано: {{ job.progress.processedChunks ?? 0 }} из {{ job.progress.totalChunks }}
+        <p v-if="job.state === 'active' && job.progress">
+          Фрагментов обработано: {{ job.progress.processedChunks ?? 0 }} <span v-if="job.progress.totalChunks">из {{ job.progress.totalChunks }}</span>
           <span v-if="job.progress.processedMessages"> · сообщений: {{ job.progress.processedMessages }}</span>
         </p>
         <p v-else-if="job.state === 'active'">Получение сообщений и подготовка фрагментов…</p>
