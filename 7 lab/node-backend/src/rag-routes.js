@@ -63,7 +63,7 @@ export async function handleRagRequest(request, response, url) {
     const [vector] = await embed([question])
     const chunks = await searchChunks(vector, 16)
     const matches = selectSources(chunks, question)
-    const { sources: selected, missing } = matches.length
+    const { sources: selected, missing, summary } = matches.length
       ? await generateAnswer(question, matches)
       : { sources: [], missing: [] }
     if (!selected.length) {
@@ -76,7 +76,7 @@ export async function handleRagRequest(request, response, url) {
     const sources = selected.map(({ id, text, author, date }) => ({ id, text, author, date }))
     return sendJson(response, 200, {
       matchCount: sources.length,
-      answer: formatAnswer(question, selected, missing),
+      answer: formatAnswer(question, selected, missing, summary),
       sources,
     })
   }

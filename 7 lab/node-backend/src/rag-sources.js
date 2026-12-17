@@ -12,7 +12,6 @@ const queryStopWords = new Set([
 
 const priceIntent = /(?:сколько\s+стоит|по\s+какой\s+цене|какая\s+цена|какую\s+цену|стоимость|цена|цену|цене|почём|почем)/iu
 const priceMessage = /(?:\d+\s*(?:₽|руб(?:\.|лей|ля)?|р\b)|(?:цена|цене|стоимость|стоит|рубл|₽))/iu
-const explicitPricePattern = /(\d+(?:[ \u00a0]\d{3})*(?:[.,]\d+)?)\s*(?:₽|руб(?:\.|лей|ля|ль)?|[рp]\.?)(?=$|[^\p{L}])/giu
 const directSale = /(?:^|[^\p{L}])(?:продам|продаю|прода[её]тся|продаются|в продаже|уступлю)(?=$|[^\p{L}])/iu
 const boardGameTerms = ['настол', 'игр', 'boardgame', 'монопол', 'каркассон', 'имаджинариум', 'экивок', 'дженг', 'манчкин', 'скрэббл', 'кодовые', 'дюн']
 const buyerIntent = /(?:^|[^\p{L}])(?:куплю|ищу|нужен|нужна|нужно)(?=$|[^\p{L}])/iu
@@ -43,19 +42,6 @@ function hasBoardGameContext(terms) {
 function isMarkedSold(text) {
   const opening = String(text ?? '').split(/\r?\n/).slice(0, 2).join(' ')
   return /(?:^|[^\p{L}])#?продано(?=$|[^\p{L}])/iu.test(opening)
-}
-
-function pricesFromEvidence(text) {
-  const prices = []
-  for (const line of String(text ?? '').split(/\r?\n/)) {
-    if (/^(?:достав|самовывоз)/iu.test(line.trim())) continue
-    explicitPricePattern.lastIndex = 0
-    for (const match of line.matchAll(explicitPricePattern)) {
-      const value = Number(match[1].replace(/\s/g, '').replace(',', '.'))
-      if (Number.isFinite(value) && value > 0) prices.push(value)
-    }
-  }
-  return prices
 }
 
 function normalizedTerms(value) {
@@ -146,17 +132,6 @@ export function selectSources(chunks, question) {
     .map(({ relevance, ...message }) => message)
 }
 
-export function formatAnswer(question, sources, missing = []) {
-  const lines = sources.map(({ author, id, evidenceText }) => `${author} [ID ${id}] — «${evidenceText}»`)
-  const prices = sources.flatMap(({ evidenceText }) => pricesFromEvidence(evidenceText))
-  const gaps = new Set(missing)
-  if (prices.length) gaps.delete('цена')
-  if (priceIntent.test(question) && !prices.length) gaps.add('цена')
-  if (gaps.size) lines.push('Нет подтверждения по следующим пунктам: ' + [...gaps].join(', ') + '.')
-  if (prices.length > 1 && (priceIntent.test(question) || buyerIntent.test(question))) {
-    const average = prices.reduce((sum, price) => sum + price, 0) / prices.length
-    const formatted = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 }).format(average)
-    lines.push(`Средняя цена по ${prices.length} найденным вариантам: ${formatted} ₽.`)
-  }
-  return lines.join('\n')
+export function formatAnswer(_question, _sources, _missing = [], summary = '') {
+  return String(summary).trim() || 'Не удалось сформировать краткую сводку.'
 }

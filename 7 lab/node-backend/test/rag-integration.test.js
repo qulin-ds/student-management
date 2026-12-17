@@ -15,7 +15,7 @@ test('RAG API, очередь Redis и поиск в Qdrant', { skip: process.en
     const replies = {
       '/auth/me': { role: 'ADMIN' },
       '/api/embed': { embeddings: [vector] },
-      '/api/chat': { message: { content: JSON.stringify({ sources: [1], missing: [] }) } },
+      '/api/chat': { message: { content: JSON.stringify({ sources: [1], summary: 'Стол — 500 ₽.', missing: [] }) } },
     }
     response.end(JSON.stringify(replies[request.url]))
   })
@@ -49,6 +49,7 @@ test('RAG API, очередь Redis и поиск в Qdrant', { skip: process.en
   assert.equal((await api('ask', '{"question":"Ищу стол"}')).status, 409)
   await redis.hset('telegram-rag:stats', 'chunks', '1')
   const result = await (await api('ask', JSON.stringify({ question: 'Кто продаёт стол?' }))).json()
-  assert.equal(result.answer, 'Анна [ID 8] — «Продам стол 500 ₽»')
+  assert.equal(result.matchCount, 1)
+  assert.equal(result.answer, 'Стол — 500 ₽.')
   assert.deepEqual(result.sources, chunks[0].messages)
 })
