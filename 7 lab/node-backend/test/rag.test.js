@@ -33,19 +33,34 @@ test('краткий ответ отображается отдельно от �
   const sources = search(question, 'Продаю настольные игры за 300 ₽', 'Продаю настолки за 500 руб.')
   const summary = 'Два предложения: настольная игра за 300 ₽ и настолки за 500 ₽.'
   assert.equal(sources.length, 2)
-  assert.equal(formatAnswer(question, sources, [], summary), summary)
-  assert.doesNotMatch(formatAnswer(question, sources, [], summary), /Средняя цена|\[ID|«/)
+  const answer = formatAnswer(question, sources, [], summary)
+  assert.match(answer, /Найдено сообщений: 2; авторов: 1/)
+  assert.match(answer, /от 300 до 500 ₽/)
+  assert.doesNotMatch(answer, /Средняя цена|\[ID|Продаю настольные игры/)
 })
 
 test('сводка не добавляет поясняющие комментарии и среднюю цену', () => {
   const question = 'Сколько стоит диван?'
   const sources = search(question, 'Продаётся диван')
   assert.equal(sources.length, 1)
-  const summary = 'Продаётся диван; цена в сообщении не указана.'
-  const answer = formatAnswer(question, sources, ['цена'], summary)
-  assert.equal(answer, summary)
+  const answer = formatAnswer(question, sources, ['цена'], '1) Продаётся диван.')
+  assert.match(answer, /Найдено сообщений: 1; авторов: 1/)
+  assert.match(answer, /Цены в сообщениях указаны не везде/)
   assert.doesNotMatch(answer, /Нет подтверждения|Средняя цена/)
   assert.deepEqual(search(question, 'Продам стол 500 ₽'), [])
+})
+
+test('перечень объявлений заменяется компактным диапазоном цен', () => {
+  const sources = [
+    { author: 'Дима', evidenceText: 'Настольная игра за 2500 и Серп за 4900' },
+    { author: 'Baraxolka', evidenceText: 'Дюна — 5500 ₽. Цена в озоне и Яндексе от 7000 ₽.' },
+    { author: 'Baraxolka', evidenceText: 'Экосистема — 300 ₽.' },
+    { author: 'Влад', evidenceText: 'Ты просто космос — 800 рублей; это факт! страны — 50 рублей.' },
+  ]
+  const repeatedList = '1) Дюна — 5500 ₽.\n2) Экосистема — 300 ₽.\n3) Дюна — 5500 ₽.'
+  const answer = formatAnswer('Кто продаёт настольные игры и по какой цене?', sources, [], repeatedList)
+  assert.equal(answer, 'Найдено сообщений: 4; авторов: 3. Цены — от 50 до 5 500 ₽. Самая низкая цена — «это факт! страны» (50 ₽); самая высокая — «Дюна» (5 500 ₽).')
+  assert.doesNotMatch(answer, /1\)|2\)|Средняя цена/)
 })
 
 test('длинное объявление остаётся отдельным, невидимый текст пропускается', () => {
@@ -70,9 +85,9 @@ test('выбор модели дедуплицирует и проверяет �
   assert.equal(formatAnswer(question, result.sources, result.missing, '  Стол — 200 ₽.  '), 'Стол — 200 ₽.')
 })
 
-test('длина сводки ограничена 500 символами', () => {
-  const result = formatAnswer('', [], [], 'x'.repeat(600))
-  assert.equal(result.length, 500)
+test('слишком длинная сводка заменяется компактным ответом', () => {
+  const result = formatAnswer('', [{ author: 'Анна', evidenceText: 'Стол — 500 ₽.' }], [], 'x'.repeat(600))
+  assert.equal(result, 'Найдено сообщений: 1; авторов: 1. Указанная цена — 500 ₽ за «Стол».')
 })
 
 test('условия доставки сохраняются рядом с товаром', () => {
@@ -81,6 +96,7 @@ test('условия доставки сохраняются рядом с то�
   assert.equal(result[0].evidenceText, 'Продам стол\nЦена 500 ₽\nДоставка бесплатно')
 })
 
-test('пустая сводка получает нейтральное сообщение об ошибке', () => {
-  assert.equal(formatAnswer('', [], [], ''), 'Не удалось сформировать краткую сводку.')
+test('пустая сводка получает компактный резервный ответ', () => {
+  assert.equal(formatAnswer('', [{ author: 'Анна', evidenceText: 'Стол — 500 ₽.' }], [], ''),
+    'Найдено сообщений: 1; авторов: 1. Указанная цена — 500 ₽ за «Стол».')
 })

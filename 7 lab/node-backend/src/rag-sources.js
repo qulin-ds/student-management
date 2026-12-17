@@ -132,6 +132,73 @@ export function selectSources(chunks, question) {
     .map(({ relevance, ...message }) => message)
 }
 
-export function formatAnswer(_question, _sources, _missing = [], summary = '') {
-  return String(summary).trim().slice(0, 500) || 'Не удалось сформировать краткую сводку.'
+function pricedItems(sources) {
+  const result = []
+  const explicitPattern = /(\d+(?:[ \u00a0]\d{3})*(?:[.,]\d+)?)\s*(?:₽|руб(?:\.|лей|ля|ль)?|[рp]\.?)(?=$|[^\p{L}])/giu
+  const barePattern = /\b(\d{3,6})(?=\s*(?:$|\d+[.)]))/gu
+
+  for (const source of sources) {
+    const text = String(source.evidenceText || source.text || '')
+      .replace(/(?:цена|стоимость)\s+(?:в|на)\s+(?:озоне|яндексе)[^.!?\n]*/giu, '')
+    for (const line of text.split(/\r?\n/)) {
+      const segments = line.split(/(?=\s+\d+[.)]\s+)/u).flatMap((part) => part.split(/;\s*/u))
+      for (let segment of segments) {
+        const numbered = /^\s*\d+[.)]\s*/u.test(segment)
+        segment = segment.replace(/^\s*\d+[.)]\s*/u, '').trim()
+        explicitPattern.lastIndex = 0
+        const matches = [...segment.matchAll(explicitPattern)]
+        const found = matches.length
+          ? matches.map((match) => ({ match, value: Number(match[1].replace(/[ \u00a0]/g, '').replace(',', '.')) }))
+          : numbered
+            ? [...segment.matchAll(barePattern)].map((match) => ({ match, value: Number(match[1]) }))
+            : []
+        for (const { match, value } of found) {
+          if (!Number.isFinite(value) || value <= 0) continue
+          let name = segment.slice(0, match.index)
+            .replace(/^(?:(?:продаю|продаётся|продается|продаются|продам)\s+)?(?:настолки|настольные игры|настольную игру|настольная игра)\s*[:.]?\s*/iu, '')
+            .replace(/^(?:продаю|продаётся|продается|продаются|продам)\s*[:.]?\s*/iu, '')
+            .replace(/\s+за$/iu, '')
+            .replace(/[\s:—–-]+$/u, '')
+            .trim()
+          if (name.length > 80) name = name.slice(-80).trim()
+          result.push({ name, value })
+        }
+      }
+    }
+  }
+  return result
+}
+
+function compactOverview(sources) {
+  if (!sources.length) return 'Нет выбранных сообщений для сводки.'
+  const authors = new Set(sources.map(({ author }) => String(author ?? '').trim()).filter(Boolean))
+  const items = pricedItems(sources).sort((a, b) => a.value - b.value)
+  const sentences = [`Найдено сообщений: ${sources.length}; авторов: ${authors.size}.`]
+  if (items.length) {
+    const format = (value) => new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 }).format(value)
+    const cheapest = items[0]
+    const mostExpensive = items.at(-1)
+    if (cheapest.value === mostExpensive.value) {
+      sentences.push(`Указанная цена — ${format(cheapest.value)} ₽${cheapest.name ? ` за «${cheapest.name}»` : ''}.`)
+    } else {
+      const labels = cheapest.name && mostExpensive.name
+        ? ` Самая низкая цена — «${cheapest.name}» (${format(cheapest.value)} ₽); самая высокая — «${mostExpensive.name}» (${format(mostExpensive.value)} ₽).`
+        : ''
+      sentences.push(`Цены — от ${format(cheapest.value)} до ${format(mostExpensive.value)} ₽.${labels}`)
+    }
+  } else {
+    sentences.push('Цены в сообщениях указаны не везде.')
+  }
+  return sentences.join(' ')
+}
+
+const asksPrice = (question) => /(?:сколько\s+стоит|по\s+какой\s+цене|какая\s+цена|какую\s+цену|цена|цену|цене|почём|почем)/iu.test(question)
+
+export function formatAnswer(question, sources, _missing = [], summary = '') {
+  if (asksPrice(question)) return compactOverview(sources)
+  const text = String(summary).trim()
+  const lines = text.split(/\r?\n/).filter(Boolean)
+  const isEnumeration = /(?:^|\s)\d+[.)]\s|(?:^|\n)\s*[-*•]\s/u.test(text)
+  if (text && text.length <= 250 && lines.length <= 2 && !isEnumeration) return text
+  return compactOverview(sources)
 }

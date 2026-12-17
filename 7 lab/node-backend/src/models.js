@@ -87,6 +87,9 @@ export async function generateAnswer(question, sources) {
   }
   const resolved = resolveSelection(context, selection)
   if (!resolved.sources.length) return { ...resolved, summary: '' }
+  if (/(?:сколько\s+стоит|по\s+какой\s+цене|какая\s+цена|какую\s+цену|стоимость|цена|цену|цене|почём|почем)/iu.test(question)) {
+    return { ...resolved, summary: '' }
+  }
   const summaryResult = await ollama('/api/chat', {
     model: llmModel,
     stream: false,
@@ -94,11 +97,11 @@ export async function generateAnswer(question, sources) {
     messages: [
       {
         role: 'system',
-        content: 'Составь краткую сводку по выбранным сообщениям. Назови товары, точные цены и продавцов, если они указаны. Не цитируй сообщения целиком, не вычисляй среднюю цену и не добавляй пояснений. Если цены нет, коротко укажи это. Ответь только сводкой, не более 500 символов.',
+        content: 'Кратко обобщи основные выводы по выбранным сообщениям в одном абзаце. Не цитируй исходный текст, не делай нумерованный список и не добавляй неподтверждённые сведения.',
       },
       { role: 'user', content: JSON.stringify({ question, messages: resolved.sources.map(({ author, evidenceText }) => ({ author, text: evidenceText })) }) },
     ],
-    options: { temperature: 0, num_ctx: 4096, num_predict: 256 },
+    options: { temperature: 0, num_ctx: 4096, num_predict: 128 },
   })
   return {
     ...resolved,
