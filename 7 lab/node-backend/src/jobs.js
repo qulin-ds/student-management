@@ -1,6 +1,6 @@
 import { Queue, Worker } from 'bullmq'
 import IORedis from 'ioredis'
-import { autoSync, redisUrl, syncIntervalMs } from './config.js'
+import { autoSync, embeddingSize, redisUrl, syncIntervalMs, telegramConfigured } from './config.js'
 import { chunkMessages } from './chunking.js'
 import { embed } from './models.js'
 import { getMessages } from './telegram.js'
@@ -13,36 +13,40 @@ const cursorKey = 'telegram-rag:last-message-id'
 const messageHashKey = 'telegram-rag:messages'
 const checkpointSize = 100
 
-async function saveCheckpoint(messages, carry, totals) {
+async function saveCheckpoint(job, messages, carry, totals) {
   if (!messages.length) return carry
   const chunks = chunkMessages(carry ? [carry, ...messages] : messages)
   for (let offset = 0; offset < chunks.length; offset += 16) {
     const batch = chunks.slice(offset, offset + 16)
+    const progress = {
+      processedChunks: totals.chunks + offset,
+      processedMessages: totals.messages + messages.length,
+    }
+    await job.updateProgress({ ...progress, stage: 'embedding' })
     const vectors = await embed(batch.map((chunk) => chunk.text))
-    if (vectors.length !== batch.length || vectors.some((vector) => vector.length !== 1024)) {
+    if (vectors.length !== batch.length || vectors.some((vector) => vector.length !== embeddingSize)) {
       throw new Error('Модель эмбеддингов вернула векторы неожиданного размера. Проверьте EMBEDDING_MODEL.')
     }
+    await job.updateProgress({ ...progress, stage: 'saving' })
     await upsertChunks(batch, vectors)
   }
 
-  let newMessages = 0
-  for (const message of messages) {
-    newMessages += await connection.hsetnx(messageHashKey, String(message.id), JSON.stringify({
-      id: message.id,
-      text: message.text,
-      author: message.author,
-      date: message.date,
-    }))
+  // Commit counters and cursor together. Replaying a batch overwrites the same Qdrant IDs.
+  const transaction = connection.multi()
+  for (const { id, text, author, date } of messages) {
+    transaction.hset(messageHashKey, String(id), JSON.stringify({ id, text, author, date }))
   }
-  const dates = messages.map((message) => message.date).sort()
-  const stats = await connection.hgetall('telegram-rag:stats')
-  await connection.hset('telegram-rag:stats', {
-    messages: Number(stats.messages ?? 0) + newMessages,
-    chunks: Number(stats.chunks ?? 0) + chunks.length,
-    firstDate: stats.firstDate && stats.firstDate < dates[0] ? stats.firstDate : dates[0],
-    lastDate: stats.lastDate && stats.lastDate > dates.at(-1) ? stats.lastDate : dates.at(-1),
-  })
-  await connection.set(cursorKey, messages.at(-1).id)
+  const statsKey = 'telegram-rag:stats'
+  transaction.hincrby(statsKey, 'messages', messages.length)
+  transaction.hincrby(statsKey, 'chunks', chunks.length)
+  transaction.hsetnx(statsKey, 'firstDate', messages[0].date)
+  transaction.hset(statsKey, 'lastDate', messages.at(-1).date)
+  transaction.set(cursorKey, messages.at(-1).id)
+  const results = await transaction.exec()
+  if (!results) throw new Error('Redis отменил сохранение индекса.')
+  for (const [error] of results) {
+    if (error) throw error
+  }
   totals.messages += messages.length
   totals.chunks += chunks.length
   return messages.at(-1)
@@ -57,22 +61,20 @@ async function indexTelegram(job) {
   let scanned = 0
   console.log(`[telegram] job=${job.id} started afterId=${afterId}`)
   await job.updateProgress({ stage: 'telegram', processedChunks: 0, totalChunks: 0, processedMessages: 0 })
-  notifyRagSubscribers({ type: 'rag.progress', jobId: job.id, stage: 'telegram', processedChunks: 0, totalChunks: 0 })
 
   for await (const message of getMessages({ afterId })) {
     pending.push(message)
     scanned += 1
     if (pending.length >= checkpointSize) {
-      carry = await saveCheckpoint(pending, carry, totals)
+      carry = await saveCheckpoint(job, pending, carry, totals)
       pending = []
-      const progress = { stage: 'saving', processedChunks: totals.chunks, totalChunks: 0, processedMessages: scanned }
+      const progress = { stage: 'telegram', processedChunks: totals.chunks, totalChunks: 0, processedMessages: scanned }
       await job.updateProgress(progress)
-      notifyRagSubscribers({ type: 'rag.progress', jobId: job.id, ...progress })
       console.log(`[telegram] job=${job.id} checkpoint id=${carry.id} messages=${scanned} chunks=${totals.chunks} elapsed=${Math.round((Date.now() - startedAt) / 1000)}s`)
     }
   }
 
-  if (pending.length) carry = await saveCheckpoint(pending, carry, totals)
+  if (pending.length) carry = await saveCheckpoint(job, pending, carry, totals)
   const lastMessageId = carry?.id ?? afterId
   const result = { processedMessages: totals.messages, processedChunks: totals.chunks, lastMessageId }
   console.log(`[telegram] job=${job.id} completed messages=${totals.messages} chunks=${totals.chunks} lastId=${lastMessageId} elapsed=${Math.round((Date.now() - startedAt) / 1000)}s`)
@@ -95,7 +97,10 @@ worker.on('failed', (job, error) => {
 })
 
 export async function scheduleTelegramSync() {
-  if (!autoSync) return
+  if (!autoSync || !telegramConfigured) {
+    await ragQueue.removeRepeatable('telegram-sync', { every: syncIntervalMs }, 'telegram-periodic-sync')
+    return
+  }
   await ragQueue.add('telegram-sync', {}, {
     jobId: 'telegram-periodic-sync',
     repeat: { every: syncIntervalMs },
@@ -105,7 +110,7 @@ export async function scheduleTelegramSync() {
 }
 
 export async function startIndexJob() {
-  const existing = await ragQueue.getJobs(['active', 'waiting', 'delayed'], 0, 0)
+  const existing = await ragQueue.getJobs(['active', 'waiting'], 0, 0)
   if (existing.length) return existing[0]
   return ragQueue.add('telegram-sync', { source: 'manual' }, {
     removeOnComplete: 50,

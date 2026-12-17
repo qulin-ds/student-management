@@ -10,6 +10,7 @@ export const llmModel = process.env.LLM_MODEL ?? 'qwen2.5:3b'
 export const telegramApiId = Number(process.env.TELEGRAM_API_ID ?? process.env.TELEGRAM_ID ?? 0)
 export const telegramApiHash = process.env.TELEGRAM_API_HASH ?? process.env.TELEGRAM_HASH ?? ''
 export const telegramSession = process.env.TELEGRAM_SESSION ?? ''
+export const telegramConfigured = Boolean(telegramApiId && telegramApiHash && telegramSession)
 export const telegramChat = process.env.TELEGRAM_CHAT ?? 'ВЯЗЬМА БАРАХОЛКА'
 export const syncIntervalMs = Number(process.env.TELEGRAM_SYNC_INTERVAL_MS ?? 60000)
 export const autoSync = (process.env.TELEGRAM_AUTO_SYNC ?? 'true') === 'true'
