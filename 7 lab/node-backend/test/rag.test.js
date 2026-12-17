@@ -63,13 +63,16 @@ test('выбор модели дедуплицирует и проверяет �
   const context = prepareContext(search(question, 'Продам стол 500 ₽', 'Продам стол 200 ₽'))
   const result = resolveSelection(context, {
     sources: [2, 2, 99, -1, 0],
-    summary: '  Стол — 200 ₽.  ',
     missing: ['доставка', 'Анна отдаёт за 10 ₽'],
   })
   assert.deepEqual(result.sources.map(({ id }) => id), [2])
-  assert.equal(result.summary, 'Стол — 200 ₽.')
   assert.deepEqual(result.missing, ['доставка'])
-  assert.equal(formatAnswer(question, result.sources, result.missing, result.summary), 'Стол — 200 ₽.')
+  assert.equal(formatAnswer(question, result.sources, result.missing, '  Стол — 200 ₽.  '), 'Стол — 200 ₽.')
+})
+
+test('длина сводки ограничена 500 символами', () => {
+  const result = formatAnswer('', [], [], 'x'.repeat(600))
+  assert.equal(result.length, 500)
 })
 
 test('условия доставки сохраняются рядом с товаром', () => {

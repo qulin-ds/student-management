@@ -12,12 +12,21 @@ test('RAG API, очередь Redis и поиск в Qdrant', { skip: process.en
   process.env.TELEGRAM_SESSION = ''
   const vector = Array(1024).fill(0.01)
   const stub = createServer((request, response) => {
-    const replies = {
-      '/auth/me': { role: 'ADMIN' },
-      '/api/embed': { embeddings: [vector] },
-      '/api/chat': { message: { content: JSON.stringify({ sources: [1], summary: 'Стол — 500 ₽.', missing: [] }) } },
-    }
-    response.end(JSON.stringify(replies[request.url]))
+    let body = ''
+    request.on('data', (chunk) => { body += chunk })
+    request.on('end', () => {
+      const requestBody = body ? JSON.parse(body) : {}
+      const replies = {
+        '/auth/me': { role: 'ADMIN' },
+        '/api/embed': { embeddings: [vector] },
+      }
+      const reply = request.url === '/api/chat'
+        ? requestBody.format
+          ? { message: { content: JSON.stringify({ sources: [1], missing: [] }) } }
+          : { message: { content: 'Стол — 500 ₽.' } }
+        : replies[request.url]
+      response.end(JSON.stringify(reply))
+    })
   })
   stub.listen(0, '127.0.0.1')
   await once(stub, 'listening')

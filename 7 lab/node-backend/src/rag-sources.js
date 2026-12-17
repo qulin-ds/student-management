@@ -133,5 +133,5 @@ export function selectSources(chunks, question) {
 }
 
 export function formatAnswer(_question, _sources, _missing = [], summary = '') {
-  return String(summary).trim() || 'Не удалось сформировать краткую сводку.'
+  return String(summary).trim().slice(0, 500) || 'Не удалось сформировать краткую сводку.'
 }
